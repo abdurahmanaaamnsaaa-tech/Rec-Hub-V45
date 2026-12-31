@@ -1,0 +1,654 @@
+-- نسخة مبسطة ومضمونة لـ Delta Executor
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local LP = Players.LocalPlayer
+
+local FlySpeed = 60
+local WalkSpeedVal = 16
+local IsFlying = false
+local FlyUp = false
+local FlyDown = false
+local CamLock = false
+local HideParts = true
+local ActiveTrack = nil
+local BodyVel = nil
+local BodyGyro = nil
+
+local guiParent = LP:WaitForChild("PlayerGui")
+
+if guiParent:FindFirstChild("DeltaUI_Main") then
+    guiParent.DeltaUI_Main:Destroy()
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "DeltaUI_Main"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.DisplayOrder = 999999
+ScreenGui.Parent = guiParent
+
+local function corner(obj, rad)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, rad)
+    c.Parent = obj
+end
+
+local function round(obj)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(1, 0)
+    c.Parent = obj
+end
+
+local function stroke(obj, col, th)
+    local s = Instance.new("UIStroke")
+    s.Color = col
+    s.Thickness = th
+    s.Parent = obj
+end
+
+-- زر R
+local ToggleFrame = Instance.new("Frame")
+ToggleFrame.Size = UDim2.new(0, 100, 0, 90)
+ToggleFrame.Position = UDim2.new(0, 25, 0.5, -45)
+ToggleFrame.BackgroundTransparency = 1
+ToggleFrame.Parent = ScreenGui
+
+local MenuLbl = Instance.new("TextLabel")
+MenuLbl.Size = UDim2.new(1, 0, 0, 25)
+MenuLbl.BackgroundColor3 = Color3.fromRGB(30, 30, 60)
+MenuLbl.Text = "القائمة"
+MenuLbl.TextColor3 = Color3.new(1, 1, 1)
+MenuLbl.TextSize = 13
+MenuLbl.Font = Enum.Font.GothamBold
+MenuLbl.Parent = ToggleFrame
+corner(MenuLbl, 4)
+
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Size = UDim2.new(0, 60, 0, 60)
+ToggleBtn.Position = UDim2.new(0, 20, 0, 28)
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+ToggleBtn.Text = "R"
+ToggleBtn.TextColor3 = Color3.fromRGB(255, 25, 25)
+ToggleBtn.TextSize = 30
+ToggleBtn.Font = Enum.Font.GothamBold
+ToggleBtn.Parent = ToggleFrame
+round(ToggleBtn)
+stroke(ToggleBtn, Color3.fromRGB(220, 0, 0), 4)
+
+-- إطار أفقي
+local MainFrame = Instance.new("Frame")
+MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+MainFrame.Position = UDim2.new(0.5, 15, 0.5, 0)
+MainFrame.Size = UDim2.new(0, 680, 0, 310)
+MainFrame.BackgroundTransparency = 1
+MainFrame.Parent = ScreenGui
+
+local UIScale = Instance.new("UIScale")
+UIScale.Parent = MainFrame
+
+local function fixScale()
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    local vp = cam.ViewportSize
+    local sx = (vp.X - 20) / 680
+    local sy = (vp.Y - 20) / 310
+    local sc = math.min(sx, sy)
+    if sc < 0.45 then sc = 0.45 end
+    if sc > 1 then sc = 1 end
+    UIScale.Scale = sc
+end
+fixScale()
+
+-- أيقونة علوية
+local TopLogo = Instance.new("TextButton")
+TopLogo.Size = UDim2.new(0, 50, 0, 50)
+TopLogo.AnchorPoint = Vector2.new(0.5, 0)
+TopLogo.Position = UDim2.new(0.5, 0, 0, -40)
+TopLogo.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+TopLogo.Text = "🥷"
+TopLogo.TextSize = 22
+TopLogo.Parent = MainFrame
+round(TopLogo)
+stroke(TopLogo, Color3.fromRGB(30, 140, 255), 4)
+
+-- شريط علوي
+local TopBar = Instance.new("Frame")
+TopBar.Size = UDim2.new(1, 0, 0, 42)
+TopBar.BackgroundColor3 = Color3.fromRGB(55, 18, 18)
+TopBar.BackgroundTransparency = 0.1
+TopBar.Parent = MainFrame
+corner(TopBar, 12)
+stroke(TopBar, Color3.fromRGB(200, 0, 0), 2)
+
+-- يسار
+local LeftPanel = Instance.new("Frame")
+LeftPanel.Size = UDim2.new(0, 205, 0, 252)
+LeftPanel.Position = UDim2.new(0, 0, 0, 50)
+LeftPanel.BackgroundColor3 = Color3.fromRGB(55, 18, 18)
+LeftPanel.BackgroundTransparency = 0.15
+LeftPanel.Parent = MainFrame
+corner(LeftPanel, 12)
+stroke(LeftPanel, Color3.fromRGB(200, 0, 0), 2)
+
+local LeftScroll = Instance.new("ScrollingFrame")
+LeftScroll.Size = UDim2.new(1, -8, 1, -8)
+LeftScroll.Position = UDim2.new(0, 4, 0, 4)
+LeftScroll.BackgroundTransparency = 1
+LeftScroll.BorderSizePixel = 0
+LeftScroll.ScrollBarThickness = 2
+LeftScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+LeftScroll.Parent = LeftPanel
+
+local LeftList = Instance.new("UIListLayout")
+LeftList.Padding = UDim.new(0, 6)
+LeftList.SortOrder = Enum.SortOrder.LayoutOrder
+LeftList.Parent = LeftScroll
+
+LeftScroll:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(function()
+    LeftScroll.CanvasSize = UDim2.new(0, 0, 0, LeftScroll.AbsoluteCanvasSize.Y)
+end)
+
+-- يمين
+local RightPanel = Instance.new("Frame")
+RightPanel.Size = UDim2.new(0, 465, 0, 252)
+RightPanel.Position = UDim2.new(0, 215, 0, 50)
+RightPanel.BackgroundColor3 = Color3.fromRGB(55, 18, 18)
+RightPanel.BackgroundTransparency = 0.15
+RightPanel.Parent = MainFrame
+corner(RightPanel, 12)
+stroke(RightPanel, Color3.fromRGB(200, 0, 0), 2)
+
+local RightTitle = Instance.new("TextLabel")
+RightTitle.Size = UDim2.new(1, 0, 1, 0)
+RightTitle.BackgroundTransparency = 1
+RightTitle.Text = "الحركة"
+RightTitle.TextColor3 = Color3.new(1, 1, 1)
+RightTitle.TextSize = 26
+RightTitle.Font = Enum.Font.GothamBold
+RightTitle.Parent = RightPanel
+
+local RightScroll = Instance.new("ScrollingFrame")
+RightScroll.Size = UDim2.new(1, -10, 1, -10)
+RightScroll.Position = UDim2.new(0, 5, 0, 5)
+RightScroll.BackgroundTransparency = 1
+RightScroll.BorderSizePixel = 0
+RightScroll.ScrollBarThickness = 2
+RightScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+RightScroll.Visible = false
+RightScroll.Parent = RightPanel
+
+RightScroll:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(function()
+    RightScroll.CanvasSize = UDim2.new(0, 0, 0, RightScroll.AbsoluteCanvasSize.Y)
+end)
+
+-- التبويبات
+local Tabs = {"الحركة", "الأماكن", "المشيات", "تيك توك", "الإعدادات"}
+local TabBtns = {}
+
+for i, name in ipairs(Tabs) do
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0, 130, 1, 0)
+    b.Position = UDim2.new(0, (i - 1) * 135, 0, 0)
+    b.BackgroundTransparency = 1
+    b.Text = name
+    b.TextColor3 = Color3.new(1, 1, 1)
+    b.TextSize = 15
+    b.Font = Enum.Font.GothamBold
+    b.Parent = TopBar
+    TabBtns[name] = b
+end
+
+local function clearLeft()
+    for _, v in ipairs(LeftScroll:GetChildren()) do
+        if v:IsA("TextButton") or v:IsA("TextBox") then
+            v:Destroy()
+        end
+    end
+end
+
+local function clearRight()
+    for _, v in ipairs(RightScroll:GetChildren()) do
+        if v:IsA("TextButton") or v:IsA("TextBox") or v:IsA("TextLabel") or v:IsA("UIGridLayout") or v:IsA("UIListLayout") then
+            v:Destroy()
+        end
+    end
+end
+
+local function leftBtn(txt, cb)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, -6, 0, 42)
+    b.BackgroundColor3 = Color3.fromRGB(145, 10, 10)
+    b.Text = txt
+    b.TextColor3 = Color3.new(1, 1, 1)
+    b.TextSize = 14
+    b.Font = Enum.Font.GothamBold
+    b.Parent = LeftScroll
+    corner(b, 6)
+    b.MouseButton1Click:Connect(cb)
+    return b
+end
+
+local function leftInput(prefix, val, cb)
+    local box = Instance.new("TextBox")
+    box.Size = UDim2.new(1, -6, 0, 42)
+    box.BackgroundColor3 = Color3.fromRGB(145, 10, 10)
+    box.Text = string.format("%s (%d)", prefix, val)
+    box.TextColor3 = Color3.new(1, 1, 1)
+    box.TextSize = 14
+    box.Font = Enum.Font.GothamBold
+    box.Parent = LeftScroll
+    corner(box, 6)
+
+    local current = val
+    box.Focused:Connect(function()
+        box.Text = tostring(current)
+    end)
+    box.FocusLost:Connect(function()
+        local n = tonumber(box.Text)
+        if n and n > 0 then
+            current = math.clamp(n, 1, 10000)
+            cb(current)
+        end
+        box.Text = string.format("%s (%d)", prefix, current)
+    end)
+    return box
+end
+
+local function rightBtn(txt, cb, order)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0, 136, 0, 38)
+    b.BackgroundColor3 = Color3.fromRGB(145, 10, 10)
+    b.Text = txt
+    b.TextColor3 = Color3.new(1, 1, 1)
+    b.TextSize = 13
+    b.Font = Enum.Font.GothamBold
+    b.LayoutOrder = order or 1
+    b.Parent = RightScroll
+    corner(b, 6)
+    b.MouseButton1Click:Connect(cb)
+    return b
+end
+
+local function updateHide()
+    local ch = LP.Character
+    if not ch then return end
+    local t = HideParts and 1 or 0
+    local head = ch:FindFirstChild("Head")
+    if head and head:IsA("BasePart") then head.Transparency = t end
+    local lLeg = ch:FindFirstChild("Left Leg")
+    if lLeg and lLeg:IsA("BasePart") then lLeg.Transparency = t end
+    for _, nm in ipairs({"LeftUpperLeg", "LeftLowerLeg", "LeftFoot"}) do
+        local p = ch:FindFirstChild(nm)
+        if p then
+            if p:IsA("BasePart") then p.Transparency = t end
+            for _, d in ipairs(p:GetDescendants()) do
+                if d:IsA("BasePart") then d.Transparency = t end
+            end
+        end
+    end
+end
+
+local function playWalk(id)
+    local ch = LP.Character
+    if not ch then return end
+    local hum = ch:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    if ActiveTrack then
+        pcall(function() ActiveTrack:Stop() end)
+        ActiveTrack = nil
+    end
+    updateHide()
+    local anim = hum:FindFirstChildOfClass("Animator")
+    if not anim then
+        anim = Instance.new("Animator")
+        anim.Parent = hum
+    end
+    local a = Instance.new("Animation")
+    a.AnimationId = "rbxassetid://" .. tostring(id)
+    local ok, tr = pcall(function()
+        return anim:LoadAnimation(a)
+    end)
+    if ok and tr then
+        tr.Looped = true
+        tr.Priority = Enum.AnimationPriority.Action
+        tr:Play()
+        ActiveTrack = tr
+    end
+end
+
+local function setFly(state)
+    IsFlying = state
+    FlyUp = false
+    FlyDown = false
+    local ch = LP.Character
+    local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    if IsFlying then
+        if not BodyVel then
+            BodyVel = Instance.new("BodyVelocity")
+            BodyVel.MaxForce = Vector3.new(100000, 100000, 100000)
+            BodyVel.Velocity = Vector3.zero
+            BodyVel.Parent = hrp
+        end
+        if not BodyGyro then
+            BodyGyro = Instance.new("BodyGyro")
+            BodyGyro.MaxTorque = Vector3.new(100000, 100000, 100000)
+            BodyGyro.P = 10000
+            BodyGyro.Parent = hrp
+        end
+    else
+        if BodyVel then BodyVel:Destroy() BodyVel = nil end
+        if BodyGyro then BodyGyro:Destroy() BodyGyro = nil end
+    end
+end
+
+local function setupMove()
+    clearLeft()
+    RightTitle.Visible = true
+    RightScroll.Visible = false
+    RightTitle.Text = "الحركة"
+
+    leftInput("سرعة الطيران", FlySpeed, function(n) FlySpeed = n end)
+
+    local fb
+    fb = leftBtn("طيران: تشغيل", function()
+        setFly(not IsFlying)
+        fb.Text = IsFlying and "طيران: ايقاف" or "طيران: تشغيل"
+    end)
+
+    leftInput("اكتب السرعة", WalkSpeedVal, function(n) WalkSpeedVal = n end)
+
+    leftBtn("تطبيق السرعة", function()
+        local ch = LP.Character
+        local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+        if hum then hum.WalkSpeed = WalkSpeedVal end
+    end)
+
+    local cb
+    cb = leftBtn("قفل الكاميرا", function()
+        CamLock = not CamLock
+        cb.Text = CamLock and "فك قفل الكاميرا" or "قفل الكاميرا"
+    end)
+end
+
+local function setupPlaces()
+    clearLeft()
+    clearRight()
+    RightTitle.Visible = false
+    RightScroll.Visible = true
+
+    local list = Instance.new("UIListLayout")
+    list.Padding = UDim.new(0, 8)
+    list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    list.SortOrder = Enum.SortOrder.LayoutOrder
+    list.Parent = RightScroll
+
+    local box = Instance.new("TextBox")
+    box.Size = UDim2.new(0, 320, 0, 40)
+    box.BackgroundColor3 = Color3.fromRGB(30, 10, 10)
+    box.PlaceholderText = "اكتب اسم اللاعب..."
+    box.Text = ""
+    box.TextColor3 = Color3.new(1, 1, 1)
+    box.TextSize = 15
+    box.Font = Enum.Font.GothamBold
+    box.LayoutOrder = 1
+    box.Parent = RightScroll
+    corner(box, 6)
+    stroke(box, Color3.fromRGB(200, 0, 0), 1)
+
+    local function findP()
+        local q = string.lower(box.Text)
+        q = string.gsub(q, "%s+", "")
+        if q == "" then return nil end
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LP then
+                local n1 = string.lower(p.Name)
+                local n2 = string.lower(p.DisplayName)
+                if string.find(n1, q, 1, true) or string.find(n2, q, 1, true) then
+                    return p
+                end
+            end
+        end
+        return nil
+    end
+
+    rightBtn("اخذ سكن اللاعب", function()
+        local t = findP()
+        if not t then
+            box.Text = "اللاعب غير موجود"
+            return
+        end
+        box.Text = "جاري اخذ سكن " .. t.Name
+        task.spawn(function()
+            local ch = LP.Character
+            local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+            if not hum then return end
+            local ok, desc = pcall(function()
+                return Players:GetHumanoidDescriptionFromUserId(t.UserId)
+            end)
+            if ok and desc then
+                local ok2 = pcall(function()
+                    hum:ApplyDescription(desc)
+                end)
+                task.wait(0.2)
+                updateHide()
+                box.Text = ok2 and ("تم اخذ سكن " .. t.Name) or "فشل تطبيق السكن"
+            else
+                box.Text = "فشل جلب السكن"
+            end
+        end)
+    end, 2)
+
+    rightBtn("الانتقال للاعب", function()
+        local t = findP()
+        if not t or not t.Character then
+            box.Text = "اللاعب غير موجود"
+            return
+        end
+        local tHRP = t.Character:FindFirstChild("HumanoidRootPart")
+        local ch = LP.Character
+        local mHRP = ch and ch:FindFirstChild("HumanoidRootPart")
+        if tHRP and mHRP then
+            mHRP.CFrame = tHRP.CFrame * CFrame.new(0, 0, -3)
+        end
+    end, 3)
+
+    leftBtn("اخفاء الراس والرجل اليسرى", function()
+        HideParts = not HideParts
+        updateHide()
+    end)
+end
+
+local function setupWalks()
+    clearLeft()
+    clearRight()
+    RightTitle.Visible = false
+    RightScroll.Visible = true
+
+    local grid = Instance.new("UIGridLayout")
+    grid.CellSize = UDim2.new(0, 135, 0, 38)
+    grid.CellPadding = UDim2.new(0, 8, 0, 8)
+    grid.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    grid.SortOrder = Enum.SortOrder.LayoutOrder
+    grid.Parent = RightScroll
+
+    leftBtn("ايقاف المشية", function()
+        if ActiveTrack then
+            pcall(function() ActiveTrack:Stop() end)
+            ActiveTrack = nil
+        end
+    end)
+
+    local hb
+    hb = leftBtn("راس ورجل يسار: مخفية", function()
+        HideParts = not HideParts
+        hb.Text = HideParts and "راس ورجل يسار: مخفية" or "راس ورجل يسار: ظاهرة"
+        updateHide()
+    end)
+
+    local walks = {
+        {"عادية", 507767714},
+        {"زومبي", 616163682},
+        {"نينجا", 656118852},
+        {"روبوت", 616165109},
+        {"طيران", 616168032},
+        {"لعبة", 616162159},
+        {"كرتونية", 616164003},
+        {"عجوز", 616160983},
+        {"قرصان", 7507822309},
+        {"ساحر", 7507839820},
+        {"مصاص دماء", 7507850353},
+        {"مستذئب", 7507870925}
+    }
+
+    for i, w in ipairs(walks) do
+        rightBtn(w[1], function()
+            HideParts = true
+            hb.Text = "راس ورجل يسار: مخفية"
+            playWalk(w[2])
+        end, i)
+    end
+end
+
+local function setupTikTok()
+    clearLeft()
+    clearRight()
+    RightTitle.Visible = true
+    RightScroll.Visible = false
+    RightTitle.Text = "تيك توك"
+
+    leftBtn("ايقاف الخمول", function()
+        local vu = game:GetService("VirtualUser")
+        vu:CaptureController()
+        vu:ClickButton1(Vector2.new(800, 400))
+    end)
+    leftBtn("اضاءة كاملة", function()
+        game.Lighting.Ambient = Color3.fromRGB(255, 255, 255)
+        game.Lighting.OutdoorAmbient = Color3.fromRGB(255, 255, 255)
+    end)
+end
+
+local function setupSettings()
+    clearLeft()
+    clearRight()
+    RightTitle.Visible = true
+    RightScroll.Visible = false
+    RightTitle.Text = "الإعدادات"
+
+    leftBtn("اعادة تعيين الشخصية", function()
+        local ch = LP.Character
+        if ch then ch:BreakJoints() end
+    end)
+    leftBtn("اخفاء واظهار القائمة", function()
+        MainFrame.Visible = not MainFrame.Visible
+    end)
+    leftBtn("تدمير السكربت", function()
+        if BodyVel then BodyVel:Destroy() end
+        if BodyGyro then BodyGyro:Destroy() end
+        ScreenGui:Destroy()
+    end)
+end
+
+local setups = {
+    ["الحركة"] = setupMove,
+    ["الأماكن"] = setupPlaces,
+    ["المشيات"] = setupWalks,
+    ["تيك توك"] = setupTikTok,
+    ["الإعدادات"] = setupSettings
+}
+
+for name, btn in pairs(TabBtns) do
+    btn.MouseButton1Click:Connect(function()
+        setups[name]()
+    end)
+end
+
+setupMove()
+
+local function toggleUI()
+    MainFrame.Visible = not MainFrame.Visible
+end
+
+ToggleBtn.MouseButton1Click:Connect(toggleUI)
+TopLogo.MouseButton1Click:Connect(toggleUI)
+
+-- ازرار الصعود والنزول
+local FlyBtns = Instance.new("Frame")
+FlyBtns.Size = UDim2.new(0, 120, 0, 55)
+FlyBtns.Position = UDim2.new(0, 25, 0.5, 55)
+FlyBtns.BackgroundTransparency = 1
+FlyBtns.Visible = false
+FlyBtns.Parent = ScreenGui
+
+local UpB = Instance.new("TextButton")
+UpB.Size = UDim2.new(0, 54, 0, 54)
+UpB.BackgroundColor3 = Color3.fromRGB(145, 10, 10)
+UpB.Text = "▲"
+UpB.TextColor3 = Color3.new(1, 1, 1)
+UpB.TextSize = 22
+UpB.Font = Enum.Font.GothamBold
+UpB.Parent = FlyBtns
+round(UpB)
+
+local DnB = Instance.new("TextButton")
+DnB.Size = UDim2.new(0, 54, 0, 54)
+DnB.Position = UDim2.new(0, 62, 0, 0)
+DnB.BackgroundColor3 = Color3.fromRGB(145, 10, 10)
+DnB.Text = "▼"
+DnB.TextColor3 = Color3.new(1, 1, 1)
+DnB.TextSize = 22
+DnB.Font = Enum.Font.GothamBold
+DnB.Parent = FlyBtns
+round(DnB)
+
+UpB.MouseButton1Down:Connect(function() FlyUp = true end)
+UpB.MouseButton1Up:Connect(function() FlyUp = false end)
+UpB.MouseLeave:Connect(function() FlyUp = false end)
+
+DnB.MouseButton1Down:Connect(function() FlyDown = true end)
+DnB.MouseButton1Up:Connect(function() FlyDown = false end)
+DnB.MouseLeave:Connect(function() FlyDown = false end)
+
+RunService.RenderStepped:Connect(function()
+    FlyBtns.Visible = IsFlying
+    local cam = workspace.CurrentCamera
+    local ch = LP.Character
+    local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+    local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+
+    if IsFlying and hrp and BodyVel and BodyGyro then
+        BodyGyro.CFrame = cam.CFrame
+        local dir = Vector3.zero
+        if UIS:IsKeyDown(Enum.KeyCode.W) then dir = dir + cam.CFrame.LookVector end
+        if UIS:IsKeyDown(Enum.KeyCode.S) then dir = dir - cam.CFrame.LookVector end
+        if UIS:IsKeyDown(Enum.KeyCode.A) then dir = dir - cam.CFrame.RightVector end
+        if UIS:IsKeyDown(Enum.KeyCode.D) then dir = dir + cam.CFrame.RightVector end
+        if UIS:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0, 1, 0) end
+
+        if dir.Magnitude == 0 and hum and hum.MoveDirection.Magnitude > 0 then
+            dir = hum.MoveDirection
+        end
+        if FlyUp then dir = dir + Vector3.new(0, 1, 0) end
+        if FlyDown then dir = dir - Vector3.new(0, 1, 0) end
+
+        if dir.Magnitude > 0 then
+            BodyVel.Velocity = dir.Unit * FlySpeed
+        else
+            BodyVel.Velocity = Vector3.zero
+        end
+    end
+
+    if CamLock and hrp and cam then
+        cam.CFrame = CFrame.new(cam.CFrame.Position, hrp.Position)
+    end
+end)
+
+LP.CharacterAdded:Connect(function(ch)
+    ch:WaitForChild("Humanoid")
+    ch:WaitForChild("HumanoidRootPart")
+    task.wait(0.3)
+    setFly(false)
+    updateHide()
+end)
